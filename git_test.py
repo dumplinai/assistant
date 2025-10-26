@@ -24,17 +24,38 @@ env["GH_TOKEN"] = token
 env["GITHUB_TOKEN"] = token
 
 # Repository name to create
-repo_name = "your-repo-name"  # Change this
-repo_description = "Description of your repository"  # Optional
+old_repo_name = "your-repo-name"  # The old one to delete
+repo_name = "assistant"  # Your new repository name
+repo_description = "AI Assistant project"  # Optional
 
-print("Initializing git repository...")
-subprocess.run(["git", "init"], check=True)
+# Step 1: Delete the old repository if it exists
+print(f"Attempting to delete old repository {old_repo_name}...")
+delete_result = subprocess.run(
+    ["gh", "repo", "delete", old_repo_name, "--yes"],
+    env=env,
+    capture_output=True,
+    text=True
+)
+if delete_result.returncode == 0:
+    print(f"Successfully deleted {old_repo_name}")
+else:
+    print(f"Could not delete {old_repo_name} (may not exist)")
+    if delete_result.stderr:
+        print(delete_result.stderr)
+
+# Step 2: Initialize git repository if not already
+if not os.path.exists(".git"):
+    print("Initializing git repository...")
+    subprocess.run(["git", "init"], check=True)
 
 print("Adding all files...")
 subprocess.run(["git", "add", "."], check=True)
 
 print("Creating initial commit...")
-subprocess.run(["git", "commit", "-m", "Initial commit"], check=True)
+try:
+    subprocess.run(["git", "commit", "-m", "Initial commit"], check=True)
+except subprocess.CalledProcessError:
+    print("Commit failed (may already be committed, continuing...)")
 
 print(f"Creating GitHub repository {repo_name}...")
 result = subprocess.run(
@@ -51,4 +72,5 @@ if result.stderr:
     print(result.stderr)
 
 if result.returncode == 0:
-    print("\nSuccessfully pushed to GitHub!")
+    print(f"\nSuccessfully created and pushed to {repo_name}!")
+    print(f"Repository URL: https://github.com/YOUR_USERNAME/{repo_name}")
