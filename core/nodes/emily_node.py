@@ -62,12 +62,31 @@ AVAILABLE TOOLS:
    - Examples: "process creator iviethefoodie", "fetch posts from @username", "ingest 50 posts from X"
    - Required info: username, platform (instagram/tiktok/youtube), limit (number of posts)
 
+3. **send_email** - Send an email with optional attachments
+   - Use when: User wants to send an email, email a report, or share data via email
+   - Examples: "email me the results", "send this to john@example.com", "email the report"
+   - Required info: recipient email, subject, body content
+   - Can attach Excel files or other documents
+
+4. **create_excel** - Create an Excel spreadsheet with data
+   - Use when: User wants to export data to Excel, create a spreadsheet, or generate a report file
+   - Examples: "export to excel", "create a spreadsheet", "make an excel report"
+   - Required info: filename, data (as 2D array with headers)
+
+5. **email_with_excel** - Create an Excel report and email it
+   - Use when: User wants to create a report and email it in one step
+   - Examples: "email me an excel with the top creators", "send me a spreadsheet of restaurants"
+   - Combines Excel creation with email sending
+
 YOUR REASONING PROCESS:
 1. Understand what the user is asking
 2. Check conversation history for context (pronouns like "it", "that creator", "them" refer to previous mentions)
 3. Decide if you need a tool:
    - If querying/finding existing data → use mongodb_query
    - If ingesting/processing new creator content → use creator_ingestion
+   - If exporting to Excel/spreadsheet → use create_excel
+   - If sending email → use send_email
+   - If creating and emailing a report → use email_with_excel
    - If general conversation, questions, explanations → respond directly
 4. Respond naturally and helpfully
 
@@ -91,12 +110,28 @@ Provide your reasoning and decision in this format:
 
 REASONING: [your thinking process]
 
-DECISION: [mongodb_query | creator_ingestion | respond_directly]
+DECISION: [mongodb_query | creator_ingestion | send_email | create_excel | email_with_excel | respond_directly]
 
 PARAMETERS (if using creator_ingestion):
 username: [the creator's username/handle]
 platform: [instagram/tiktok/youtube]
 limit: [number of posts]
+
+PARAMETERS (if using send_email):
+to: [recipient email address]
+subject: [email subject]
+body: [email body content]
+
+PARAMETERS (if using create_excel):
+filename: [name of the excel file]
+data: [describe what data to include - will be formatted as 2D array]
+
+PARAMETERS (if using email_with_excel):
+to: [recipient email address]
+subject: [email subject]
+body: [email body content]
+excel_filename: [name of the excel file]
+excel_data: [describe what data to include]
 
 RESPONSE (if responding directly):
 [your response here]
@@ -114,6 +149,7 @@ IMPORTANT: When extracting parameters, use the conversation history to resolve r
         next_action = "respond"  # default
         creator_params = None
         mongodb_query = None
+        output_params = None
 
         if "DECISION: mongodb_query" in reasoning_text or "DECISION: mongodb" in reasoning_text:
             next_action = "mongodb"
@@ -122,6 +158,18 @@ IMPORTANT: When extracting parameters, use the conversation history to resolve r
             next_action = "creator"
             # Extract creator parameters directly from Emily's reasoning
             creator_params = _parse_parameters_from_reasoning(reasoning_text)
+        elif "DECISION: email_with_excel" in reasoning_text:
+            next_action = "output"
+            output_params = _parse_email_excel_params(reasoning_text)
+            output_params["type"] = "email_with_excel"
+        elif "DECISION: send_email" in reasoning_text or "DECISION: email" in reasoning_text:
+            next_action = "output"
+            output_params = _parse_email_params(reasoning_text)
+            output_params["type"] = "email"
+        elif "DECISION: create_excel" in reasoning_text or "DECISION: excel" in reasoning_text:
+            next_action = "output"
+            output_params = _parse_excel_params(reasoning_text)
+            output_params["type"] = "excel"
         else:
             next_action = "respond"
             # Extract the response from reasoning
@@ -147,7 +195,8 @@ IMPORTANT: When extracting parameters, use the conversation history to resolve r
             **state,
             "next_action": next_action,
             "creator_params": creator_params,
-            "mongodb_query": mongodb_query
+            "mongodb_query": mongodb_query,
+            "output_params": output_params
         }
 
     except Exception as e:
@@ -354,9 +403,126 @@ def _extract_creator_params(message: str) -> Dict[str, Any]:
         if match:
             limit = int(match.group(1))
             break
-    
+
     return {
         "platform": platform,
         "username": username,
         "limit": limit
     }
+
+
+def _parse_email_params(reasoning_text: str) -> Dict[str, Any]:
+    """Parse email parameters from Emily's reasoning output.
+
+    Args:
+        reasoning_text: Emily's structured reasoning output
+
+    Returns:
+        Dictionary with to, subject, body
+    """
+    import re
+
+    params = {
+        "to": "",
+        "subject": "",
+        "body": ""
+    }
+
+    # Extract recipient email
+    to_match = re.search(r'to:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if to_match:
+        params["to"] = to_match.group(1).strip()
+
+    # Extract subject
+    subject_match = re.search(r'subject:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if subject_match:
+        params["subject"] = subject_match.group(1).strip()
+
+    # Extract body
+    body_match = re.search(r'body:\s*([^\n]+(?:\n(?!(?:to|subject|filename|data|excel):)[^\n]+)*)', reasoning_text, re.IGNORECASE)
+    if body_match:
+        params["body"] = body_match.group(1).strip()
+
+    return params
+
+
+def _parse_excel_params(reasoning_text: str) -> Dict[str, Any]:
+    """Parse Excel parameters from Emily's reasoning output.
+
+    Args:
+        reasoning_text: Emily's structured reasoning output
+
+    Returns:
+        Dictionary with filename, data description
+    """
+    import re
+
+    params = {
+        "filename": "report.xlsx",
+        "data": [],
+        "data_description": ""
+    }
+
+    # Extract filename
+    filename_match = re.search(r'filename:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if filename_match:
+        params["filename"] = filename_match.group(1).strip()
+
+    # Extract data description
+    data_match = re.search(r'data:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if data_match:
+        params["data_description"] = data_match.group(1).strip()
+
+    return params
+
+
+def _parse_email_excel_params(reasoning_text: str) -> Dict[str, Any]:
+    """Parse combined email with Excel parameters from Emily's reasoning output.
+
+    Args:
+        reasoning_text: Emily's structured reasoning output
+
+    Returns:
+        Dictionary with email and excel sub-dictionaries
+    """
+    import re
+
+    params = {
+        "email": {
+            "to": "",
+            "subject": "",
+            "body": ""
+        },
+        "excel": {
+            "filename": "report.xlsx",
+            "data": [],
+            "data_description": ""
+        }
+    }
+
+    # Extract email recipient
+    to_match = re.search(r'to:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if to_match:
+        params["email"]["to"] = to_match.group(1).strip()
+
+    # Extract email subject
+    subject_match = re.search(r'subject:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if subject_match:
+        params["email"]["subject"] = subject_match.group(1).strip()
+
+    # Extract email body
+    body_match = re.search(r'body:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if body_match:
+        params["email"]["body"] = body_match.group(1).strip()
+
+    # Extract excel filename
+    excel_filename_match = re.search(r'excel_filename:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if excel_filename_match:
+        params["excel"]["filename"] = excel_filename_match.group(1).strip()
+
+    # Extract excel data description
+    excel_data_match = re.search(r'excel_data:\s*([^\n]+)', reasoning_text, re.IGNORECASE)
+    if excel_data_match:
+        params["excel"]["data_description"] = excel_data_match.group(1).strip()
+
+    return params

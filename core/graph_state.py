@@ -28,7 +28,11 @@ class GraphState(TypedDict):
     
     # Creator ingestion data
     creator_params: Optional[dict]  # {platform, username, limit}
-    
+
+    # Email/Excel output data
+    output_params: Optional[dict]  # {type: "email"|"excel", ...params}
+    output_result: Optional[str]
+
     # Response data
     final_response: Optional[str]
 

@@ -8,6 +8,7 @@ from .nodes.emily_node import emily_node
 from .nodes.mongodb_node import mongodb_node
 from .nodes.creator_node import creator_node
 from .nodes.response_node import response_node
+from .nodes.output_node import output_node
 from .langsmith_utils import is_langsmith_enabled
 from .config import config
 
@@ -34,6 +35,7 @@ def build_graph():
     workflow.add_node("mongodb", mongodb_node)
     workflow.add_node("creator", creator_node)
     workflow.add_node("response", response_node)
+    workflow.add_node("output", output_node)
 
     # Set entry point
     workflow.set_entry_point("emily")
@@ -45,6 +47,7 @@ def build_graph():
         {
             "mongodb": "mongodb",
             "creator": "creator",
+            "output": "output",
             "end": "response"  # Route to response node for formatting
         }
     )
@@ -54,6 +57,9 @@ def build_graph():
 
     # Creator ends immediately (notifications handled by background monitor)
     workflow.add_edge("creator", END)
+
+    # Output node (email/excel) ends after processing
+    workflow.add_edge("output", END)
 
     # Response node formats and ends
     workflow.add_edge("response", END)
